@@ -135,7 +135,8 @@ class ConfigurationTests(unittest.TestCase):
                                       'gemma-4-26b-a4b-nvfp4',
                                       'mistral-small-4-119b-2603-nvfp4',
                                       'diffusiongemma-26b-a4b-it-nvfp4',
-                                      'ornith-1.5-35b-a3b-nvfp4'})
+                                      'ornith-1.5-35b-a3b-nvfp4', 'inkling-2-mini',
+                                      'inkling-2-mini-500k'})
         host = {'BIND_HOST': '127.0.0.1', 'PORT': 8000, 'SHUTDOWN_TIMEOUT': 300}
         for profile in loaded.values():
             adapter = lc.ADAPTERS[profile['engine']]
@@ -149,6 +150,14 @@ class ConfigurationTests(unittest.TestCase):
                 rust_frontend=bool(profile['metadata']['runtime-environment'].get(
                     'VLLM_USE_RUST_FRONTEND')))
             self.assertIn('local-assistant', rendered['resolved'].values())
+
+    def test_inkling_context_profiles_share_the_checkpoint_and_runtime(self):
+        default = lc.profiles.load(lc.ROOT, 'inkling-2-mini')
+        compact = lc.profiles.load(lc.ROOT, 'inkling-2-mini-500k')
+        self.assertEqual(default['metadata']['context-tokens'], 1048576)
+        self.assertEqual(compact['metadata']['context-tokens'], 500000)
+        self.assertEqual(default['native'] | {'max-model-len': 500000}, compact['native'])
+        self.assertEqual(default['image_path'].read_text(), compact['image_path'].read_text())
 
     def test_vllm_tokenizer_modes_are_optional_and_validated(self):
         profile = lc.profiles.load(lc.ROOT, 'mistral-small-4-119b-2603-nvfp4')

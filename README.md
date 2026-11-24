@@ -1,7 +1,7 @@
 # Spark LLM
 
 One native ARM64 inference service, exposed as `local-assistant`, with safe switching
-between eleven model profiles. Only one model is resident at a time.
+between thirteen model profiles. Only one model is resident at a time.
 
 | Profile | Engine | Checkpoint | Initial combined context |
 |---|---|---|---:|
@@ -14,11 +14,13 @@ between eleven model profiles. Only one model is resident at a time.
 | `mistral-small-4-119b-2603-nvfp4` | vLLM | `mistralai/Mistral-Small-4-119B-2603-NVFP4` | 262,144 |
 | `muse-glimmer-30b-nvfp4` | vLLM + DFlash | `Inferact/Muse-Glimmer-30B-NVFP4-W4A4` | 131,072 |
 | `ornith-1.5-35b-a3b-nvfp4` | vLLM | `ornith-ai/Ornith-1.5-35B-A3B-NVFP4` | 262,144 |
+| `inkling-2-mini` (Inkling default) | vLLM | `thinkingmachines/Inkling-2-Mini` | 1,048,576 |
+| `inkling-2-mini-500k` | vLLM | `thinkingmachines/Inkling-2-Mini` | 500,000 |
 | `qwen38-flash-next-nvfp4` | SGLang | `nvidia/Qwen3.8-Flash-Next-NVFP4` | 32,768 |
 | `qwen38-flash-next-fp4-local-b12x` (experimental) | vLLM + B12X | `nvidia/Qwen3.8-Flash-Next-FP4-Local` | 262,144 |
 
 **Configured capacity is not qualified capacity.** Check status and reports for actual results.
-All eleven profiles explicitly request FP8 KV cache. vLLM profiles use `fp8` or
+All thirteen profiles explicitly request FP8 KV cache. vLLM profiles use `fp8` or
 `fp8_e4m3`; the SGLang Flash-Next profile uses `fp8_e4m3` because its pinned
 runtime does not accept the `fp8` alias. Existing prepared releases retain their
 frozen settings until each profile is prepared again. FP8 startup, capacity and
@@ -155,10 +157,11 @@ reports the full-attention KV pool). `enable-cache-report` controls per-request
 API usage and does not turn on `/metrics`. Neither a service-wide cache ratio nor
 KV occupancy is the per-request `cached_tokens` count.
 
-Qwen3.8 27B, Muse Glimmer, Gemma 4, DiffusionGemma, Mistral Small 4 and Ornith 1.5 accept
-text and image inputs through Chat Completions after their respective multimodal
-releases pass API validation. The other profiles accept text input only; video,
-audio, Responses API and embeddings remain outside the qualified scope.
+Qwen3.8 27B, Muse Glimmer, Gemma 4, DiffusionGemma, Mistral Small 4, Ornith 1.5
+and Inkling 2 Mini are configured for text and image inputs through Chat
+Completions. Check each release's API validation for multimodal results. The
+other profiles accept text input only. Video, audio, Responses API and embeddings
+remain outside the qualified scope.
 
 Non-thinking is the server default: temperature 0.7, top-p 0.8, top-k 20,
 presence penalty 1.5, min-p 0, repetition penalty 1.0. To enable thinking, send
@@ -178,6 +181,10 @@ that mode. Its 256-token denoising canvas raises time to first token. Ornith 1.5
 defaults thinking on; clients can disable it with
 `chat_template_kwargs: {"enable_thinking": false}`. Its configured general-task defaults
 are temperature 0.6, top-p 0.95 and top-k 20.
+
+Inkling 2 Mini defaults to high reasoning effort and uses the `reasoning_effort`
+request field. Its model card describes residual reasoning even at the minimum
+effort. [Inkling 2 Mini guide](docs/model-deployment/models/inkling-2-mini.md)
 
 Always specify `max_tokens`. The suggested client default is 4,096; it is not a
 server-wide output cap. For the 262,144-token profiles, a 16,384 output reservation is

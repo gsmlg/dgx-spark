@@ -1,0 +1,15 @@
+schema-version: 1
+id: inkling-2-mini
+engine: vllm
+display-name: Inkling 2 Mini
+text-only: false
+reasoning-default: true
+reasoning-toggle: true
+reasoning-control: reasoning-effort
+reasoning-fields: [reasoning, reasoning_content]
+tool-support: true
+context-tokens: 1048576
+max-running-requests: 4
+runtime-environment: {}
+required-runtime-features: [inkling]
+derived-cache: null

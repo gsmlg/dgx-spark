@@ -19,6 +19,8 @@ Extend the existing single-service lifecycle rather than add independent Docker 
 | `mistral-small-4-119b-2603-nvfp4` | vLLM | `mistralai/Mistral-Small-4-119B-2603-NVFP4` | 262,144 combined tokens, one scheduled multimodal request |
 | `muse-glimmer-30b-nvfp4` | vLLM + DFlash | `Inferact/Muse-Glimmer-30B-NVFP4-W4A4` + pinned DFlash assistant | 131,072 combined tokens, up to 32 scheduled multimodal requests |
 | `ornith-1.5-35b-a3b-nvfp4` | vLLM | `ornith-ai/Ornith-1.5-35B-A3B-NVFP4` | 262,144 combined tokens, one scheduled multimodal request |
+| `inkling-2-mini` (Inkling default) | vLLM | `thinkingmachines/Inkling-2-Mini` | 1,048,576 combined tokens per request, up to four scheduled multimodal requests |
+| `inkling-2-mini-500k` | vLLM | `thinkingmachines/Inkling-2-Mini` | 500,000 combined tokens per request, up to four scheduled multimodal requests |
 | `qwen38-flash-next-nvfp4` | SGLang | `nvidia/Qwen3.8-Flash-Next-NVFP4` | 32,768 combined tokens, one scheduled request, file-backed PLE |
 
 These are configured starting targets, not measured capacities. The checkpoint/runtime evidence and limitations are in the individual model guides. Every profile requires qualification of its exact release.
@@ -38,6 +40,7 @@ These are configured starting targets, not measured capacities. The checkpoint/r
 | [models/mistral-small-4-119b-2603-nvfp4.md](models/mistral-small-4-119b-2603-nvfp4.md) | Mistral artifact pin, single-Spark policy, multimodal and reasoning contract |
 | [models/muse-glimmer-30b-nvfp4.md](models/muse-glimmer-30b-nvfp4.md) | Muse artifact pin, multimodal contract, parsers and qualification boundary |
 | [models/ornith-1.5-35b-a3b-nvfp4.md](models/ornith-1.5-35b-a3b-nvfp4.md) | Ornith artifact pin, multimodal reasoning/tool policy and qualification boundary |
+| [models/inkling-2-mini.md](models/inkling-2-mini.md) | Inkling checkpoint and image pins, reasoning effort and qualification commands |
 | [models/qwen38-flash-next.md](models/qwen38-flash-next.md) | Flash-Next artifact selection, SGLang, NVMe PLE lifecycle and qualification |
 | [models/qwen38-flash-next-fp4-local-b12x.md](models/qwen38-flash-next-fp4-local-b12x.md) | Experimental FP4-Local checkpoint, pinned ARM64 B12X image, disk PLE and staged 128K/256K qualification |
 | [sources.md](sources.md) | Primary sources, repository evidence and unresolved verification gates |

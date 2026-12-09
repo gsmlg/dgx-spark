@@ -444,7 +444,10 @@ def prepare(host, secrets, profile, image):
         runtime = json.loads(runtime.splitlines()[-1])
     except (ValueError, IndexError):
         fail('CUDA probe did not produce valid runtime metadata')
-    help_text = run(adapter.probe_command(pinned))
+    if profile['engine'] == 'vllm':
+        help_text = run(adapter.probe_command(pinned, model['model']))
+    else:
+        help_text = run(adapter.probe_command(pinned))
     if profile['engine'] == 'vllm' and metadata['runtime-environment'].get('VLLM_USE_RUST_FRONTEND'):
         adapter.validate_help(help_text, model, metadata,
                               rust_help=run(adapter.rust_probe_command(pinned)))
@@ -663,7 +666,7 @@ def launch(release_id, secrets):
                 backend_lines.append(line[:4000])
     atomic(ROOT / 'reports' / release_id / 'runtime.json', {
         'release': release_id, 'runtime': rec['runtime'], 'engine_configuration_lines': backend_lines,
-        'nvfp4_generation_smoke': 'passed', 'capacity_qualification': 'separate'})
+        'generation_smoke': 'passed', 'capacity_qualification': 'separate'})
     start_tunnel(rec)
 
 

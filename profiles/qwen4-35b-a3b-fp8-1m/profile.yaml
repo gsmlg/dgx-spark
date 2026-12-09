@@ -1,0 +1,17 @@
+schema-version: 1
+id: qwen4-35b-a3b-fp8-1m
+engine: vllm
+display-name: Qwen4 35B-A3B FP8
+text-only: false
+reasoning-default: true
+reasoning-toggle: true
+reasoning-control: reasoning-effort
+reasoning-fields: [reasoning, reasoning_content]
+tool-support: true
+context-tokens: 1048576
+max-running-requests: 1
+runtime-environment:
+  VLLM_USE_RUST_FRONTEND: 1
+required-runtime-features: [Qwen4MoeForConditionalGeneration, qwen4, fp8]
+prepare-storage-gib: 60
+derived-cache: null

@@ -1,0 +1,29 @@
+model: Qwen/Qwen4-35B-A3B-FP8
+revision: 4d35041fcd017a5608bd83bb65388757919d029c
+tokenizer-revision: 4d35041fcd017a5608bd83bb65388757919d029c
+served-model-name: local-assistant
+tensor-parallel-size: 1
+max-model-len: 1048576
+max-num-seqs: 1
+gpu-memory-utilization: 0.62
+max-num-batched-tokens: 4096
+enable-chunked-prefill: true
+enable-prefix-caching: true
+dtype: auto
+kv-cache-dtype: fp8
+attention-config:
+  indexer_kv_dtype: fp8
+engram-config:
+  disk_offload: true
+enable-flashinfer-autotune: false
+trust-remote-code: true
+language-model-only: false
+reasoning-parser: qwen4
+tool-call-parser: qwen4
+enable-auto-tool-choice: true
+default-chat-template-kwargs: {}
+generation-config: auto
+override-generation-config: {}
+enable-log-requests: false
+enable-log-outputs: false
+disable-uvicorn-access-log: true

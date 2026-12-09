@@ -13,6 +13,8 @@ B12X_SETTINGS = {
     'mm-encoder-tp-mode': 'data',
     'compilation-config': {'pass_config': {'fuse_act_quant': True}},
 }
+QWEN4_FP8_REPOSITORY = 'Qwen/Qwen4-35B-A3B-FP8'
+QWEN4_SETTINGS = {'engram-config', 'attention-config', 'trust-remote-code'}
 MODEL_KEYS = {'model', 'revision', 'tokenizer-revision', 'served-model-name',
               'tensor-parallel-size', 'max-model-len', 'max-num-seqs', 'gpu-memory-utilization',
               'max-num-batched-tokens', 'enable-chunked-prefill', 'enable-prefix-caching',
@@ -22,12 +24,12 @@ MODEL_KEYS = {'model', 'revision', 'tokenizer-revision', 'served-model-name',
               'generation-config', 'override-generation-config', 'enable-log-requests',
               'enable-log-outputs', 'disable-uvicorn-access-log', 'enforce-eager',
               'enable-flashinfer-autotune', 'load-format', 'attention-backend',
-              'diffusion-config', 'speculative-config', 'middleware'} | B12X_SETTINGS.keys()
+              'diffusion-config', 'speculative-config', 'middleware'} | B12X_SETTINGS.keys() | QWEN4_SETTINGS
 OPTIONAL_KEYS = {'enable-prompt-tokens-details', 'enable-flashinfer-autotune', 'enforce-eager', 'load-format', 'tokenizer-mode',
-                 'attention-backend', 'diffusion-config', 'speculative-config', 'middleware'} | B12X_SETTINGS.keys()
+                 'attention-backend', 'diffusion-config', 'speculative-config', 'middleware'} | B12X_SETTINGS.keys() | QWEN4_SETTINGS
 BOOL_KEYS = {'enable-chunked-prefill', 'enable-prefix-caching', 'enable-prompt-tokens-details', 'language-model-only',
              'enable-auto-tool-choice', 'enable-log-requests', 'enable-log-outputs',
-             'disable-uvicorn-access-log', 'enforce-eager', 'enable-flashinfer-autotune'}
+             'disable-uvicorn-access-log', 'enforce-eager', 'enable-flashinfer-autotune', 'trust-remote-code'}
 RESPONSE_MIDDLEWARE = 'vllm_response_compat.ResponsesMessageMiddleware'
 
 
@@ -69,6 +71,16 @@ def validate(native, metadata):
             raise RuntimeError('B12X requires checkpoint-backed disk PLE without a derived table')
     elif native.keys() & B12X_SETTINGS.keys():
         raise RuntimeError('B12X runtime settings require the B12X loader')
+    if native['model'] == QWEN4_FP8_REPOSITORY:
+        engram = native.get('engram-config')
+        if not isinstance(engram, dict) or set(engram) != {'disk_offload'} or engram['disk_offload'] is not True:
+            raise RuntimeError('Qwen4 requires disk-backed Engram')
+        if native.get('attention-config') != {'indexer_kv_dtype': 'fp8'} or native['kv-cache-dtype'] != 'fp8':
+            raise RuntimeError('Qwen4 requires FP8 KV and FP8 QSA indexer KV')
+        if native.get('trust-remote-code') is not True:
+            raise RuntimeError('The pinned Qwen4 tokenizer and processor require trust-remote-code')
+    elif native.keys() & QWEN4_SETTINGS:
+        raise RuntimeError('Qwen4 runtime settings require the official FP8 checkpoint')
     if 'tokenizer-mode' in native and native['tokenizer-mode'] not in ('auto', 'hf', 'slow', 'mistral'):
         raise RuntimeError('Unsupported tokenizer mode')
     if 'middleware' in native and native['middleware'] != [RESPONSE_MIDDLEWARE]:
@@ -117,7 +129,7 @@ def cuda_probe():
             '"gpu":torch.cuda.get_device_name(),"capability":torch.cuda.get_device_capability()}))')
 
 
-def probe_command(pinned):
+def probe_command(pinned, model_repository=None):
     code = (
         "import subprocess; "
         "result=subprocess.run(['vllm','serve','--help=all'],check=True,text=True,"
@@ -129,18 +141,24 @@ def probe_command(pinned):
         "from vllm.model_executor.layers.quantization import QUANTIZATION_METHODS; "
         "print('\\n'.join(QUANTIZATION_METHODS))"
     )
+    if model_repository == QWEN4_FP8_REPOSITORY:
+        code += ("; from vllm.model_executor.models import ModelRegistry; "
+                 "print('\\n'.join(ModelRegistry.get_supported_archs()))")
     return ['docker', 'run', '--rm', '--gpus', 'all', '--entrypoint', 'python3',
             pinned, '-c', code]
 
 
 def rust_probe_command(pinned):
-    return ['docker', 'run', '--rm', '--entrypoint',
-            '/usr/local/lib/python3.12/dist-packages/vllm/vllm-rs',
-            pinned, 'serve', '--help']
+    code = ("from importlib.util import find_spec; from pathlib import Path; import os; "
+            "binary = str(Path(find_spec('vllm').origin).with_name('vllm-rs')); "
+            "os.execl(binary, binary, 'serve', '--help')")
+    return ['docker', 'run', '--rm', '--entrypoint', 'python3', pinned, '-c', code]
 
 
 def validate_help(help_text, native, metadata, rust_help=None):
     for key in native.keys() | {'host', 'port', 'shutdown-timeout'}:
+        if key == 'enable-flashinfer-autotune' and native[key] is False and '--disable-flashinfer-autotune' in help_text:
+            continue
         if '--' + key not in help_text:
             raise RuntimeError(f'Candidate vLLM runtime does not support --{key}')
     for feature in metadata['required-runtime-features']:
@@ -172,6 +190,9 @@ def render(native, snapshot, host, authenticated=False, auxiliary_models=None,
         # implement --config. Unknown engine flags are forwarded to Python.
         command = [snapshot]
         for key, value in resolved.items():
+            if key == 'enable-flashinfer-autotune' and value is False:
+                command.append('--disable-flashinfer-autotune')
+                continue
             if key in ('model', 'tokenizer', 'tokenizer-revision') or value is False or value is None:
                 continue
             flag = '--' + key

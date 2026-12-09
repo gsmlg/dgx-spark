@@ -136,7 +136,7 @@ class ConfigurationTests(unittest.TestCase):
                                       'mistral-small-4-119b-2603-nvfp4',
                                       'diffusiongemma-26b-a4b-it-nvfp4',
                                       'ornith-1.5-35b-a3b-nvfp4', 'inkling-2-mini',
-                                      'inkling-2-mini-500k'})
+                                      'inkling-2-mini-500k', 'qwen4-35b-a3b-fp8-1m'})
         host = {'BIND_HOST': '127.0.0.1', 'PORT': 8000, 'SHUTDOWN_TIMEOUT': 300}
         for profile in loaded.values():
             adapter = lc.ADAPTERS[profile['engine']]

@@ -6,6 +6,12 @@ TRANSFORMERS_PRIMARY = {
     'config.json', 'tokenizer_config.json', 'tokenizer.json',
     'model.safetensors.index.json',
 }
+QWEN4_NATIVE_PRIMARY = {
+    'config.json', 'model.safetensors.index.json', 'tokenizer_config.json',
+    'tiktoken.model', 'tokenization_qwen4.py', 'encoding_qwen4.py',
+    'processing_qwen4.py', 'processor_config.json', 'preprocessor_config.json',
+    'video_preprocessor_config.json',
+}
 MISTRAL_NATIVE_PRIMARY = {
     'params.json', 'tokenizer_config.json', 'tokenizer.json', 'tekken.json',
     'chat_template.jinja', 'consolidated.safetensors.index.json',
@@ -19,7 +25,11 @@ def validate_artifact_layout(root, paths, kind):
     if kind == 'primary' and not (
             TRANSFORMERS_PRIMARY.issubset(paths)
             or MISTRAL_NATIVE_PRIMARY.issubset(paths)):
-        raise RuntimeError('Required model/tokenizer artifacts missing')
+        if not QWEN4_NATIVE_PRIMARY.issubset(paths):
+            raise RuntimeError('Required model/tokenizer artifacts missing')
+        config = json.loads((root / 'config.json').read_text())
+        if not isinstance(config, dict) or config.get('model_type') != 'qwen4_moe':
+            raise RuntimeError('Required model/tokenizer artifacts missing')
     if not ({'config.json', 'params.json'} & paths) or not any(
             path.endswith('.safetensors') for path in paths):
         raise RuntimeError('Required model weights or configuration missing')

@@ -11,6 +11,23 @@ import acceptance
 
 
 class ResourceGuardTests(unittest.TestCase):
+    def test_cancel_on_first_reasoning_token(self):
+        client = acceptance.Client.__new__(acceptance.Client)
+        client.alias = 'local-assistant'
+        client.context_tokens = 262144
+        consumed = []
+
+        def stream():
+            for delta in ({'role': 'assistant', 'content': None}, {'reasoning': 'First token'}):
+                consumed.append(delta)
+                yield b'data: ' + json.dumps({'choices': [{'delta': delta}]}).encode()
+            self.fail('Cancellation waited for more tokens')
+
+        client.open = lambda _path, _body: contextlib.nullcontext(stream())
+        client.generate = lambda _label: {'choices': [{'message': {'content': 'Recovered'}}]}
+        acceptance.cancellation(client)
+        self.assertEqual(len(consumed), 2)
+
     def test_stream_reads_one_final_usage_without_adding_chunks(self):
         client = acceptance.Client.__new__(acceptance.Client)
         client.records = []

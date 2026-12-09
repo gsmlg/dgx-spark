@@ -214,7 +214,11 @@ def image_data_url():
 def smoke(c):
     models = c.json('/v1/models')['data']
     assert any(m['id'] == c.alias for m in models), 'Expected alias missing'
-    result = c.generate('english')
+    body = None
+    if c.release['identity']['config'].get('reasoning-parser') == 'qwen4':
+        # Qwen4 can answer a greeting directly even with thinking enabled.
+        body = c.body('What is 17 multiplied by 23? Explain briefly.', max_tokens=512)
+    result = c.generate('english', body)
     message = result['choices'][0]['message']
     assert response_text(message), 'Empty response'
     reasoning = any(message.get(field) for field in c.policy['reasoning-fields'])
@@ -233,8 +237,13 @@ def cancellation(c, messages=None, max_tokens=None):
         body['messages'] = messages
     with c.open('/v1/chat/completions', body) as response:
         for line in response:
-            if line.startswith(b'data: ') and b'content' in line:
+            if not line.startswith(b'data: ') or line[6:].strip() == b'[DONE]':
+                continue
+            choices = json.loads(line[6:]).get('choices', [])
+            if any(response_text(choice.get('delta', {})) for choice in choices):
                 break
+        else:
+            raise AssertionError('Stream ended before a generated token could be cancelled')
     recovered = c.generate('post-cancellation')
     assert recovered['choices'][0]['message'].get('content')
 
@@ -256,9 +265,11 @@ def api(c):
         cached = checked_usage(repeated['usage'])
         assert cached is not None, 'Native API did not report cached input tokens'
         assert cached > 0, 'Repeated long prefix did not produce a reported cache hit'
-    result = c.generate('chinese', c.body('请用中文简短介绍你可以如何帮助编程。'))
+    qwen4 = c.release['identity']['config'].get('reasoning-parser') == 'qwen4'
+    chinese_budget = 512 if qwen4 and c.policy['reasoning-default'] else 128
+    result = c.generate('chinese', c.body('请用中文简短介绍你可以如何帮助编程。', max_tokens=chinese_budget))
     text = result['choices'][0]['message'].get('content') or ''
-    assert any('\u4e00' <= ch <= '\u9fff' for ch in text)
+    assert any('\u4e00' <= ch <= '\u9fff' for ch in text), 'No Chinese text in the final answer'
     c.tool('lookup_inventory', 'sku', 'ITEM-17', '42')
     c.tool('lookup_status', 'ticket', 'TASK-83', 'complete')
     if c.policy['reasoning-toggle']:
@@ -273,6 +284,12 @@ def api(c):
         msg = thought['choices'][0]['message']
         assert any(msg.get(field) for field in c.policy['reasoning-fields']), 'Reasoning field is empty'
         assert '1813' in response_text(msg)
+        if qwen4:
+            plain = c.generate('thinking-off', c.body(
+                'What is 37 multiplied by 49? Give only the answer.', reasoning_effort='none'))
+            msg = plain['choices'][0]['message']
+            assert not any(msg.get(field) for field in c.policy['reasoning-fields']), 'Reasoning remained enabled'
+            assert '1813' in (msg.get('content') or '')
     c.expect_error(c.body(model='missing-model'), 'unknown-alias')
     c.expect_error({'model': c.alias, 'messages': 'invalid'}, 'malformed')
     media_body = c.body(messages=[{'role': 'user', 'content': [
@@ -294,11 +311,8 @@ def fixture(c, target, seed):
     rng = random.Random(seed)
     values = [f'{rng.getrandbits(48):012x}' for _ in range(3)]
     rows = []
-    # Enough varied text for >262K tokens; no repeated single-token capacity fixture.
-    for i in range(40000):
-        rows.append(f'Record {i}: station {rng.randrange(100000)} observed {rng.choice(["cedar", "quartz", "river", "copper"])} '
-                    f'with measurement {rng.randrange(1000000)} and reference {rng.getrandbits(40):010x}.\n')
-    filler = ''.join(rows)
+    filler = ''
+
     def messages(n):
         text = filler[:n]
         mid = len(text) // 2
@@ -306,7 +320,29 @@ def fixture(c, target, seed):
                    + f'\nEND_KEY={values[2]}\nReturn the exact BEGIN_KEY, MIDDLE_KEY and END_KEY values, each labeled.')
         return [{'role': 'system', 'content': f'Fixture {seed}. Retrieve facts exactly from the supplied record.'},
                 {'role': 'user', 'content': content}]
-    lo, hi = 0, len(filler)
+
+    # Size the varied corpus from a small sample of this tokenizer.
+    row_limit = min(256, max(1, target // 24))
+    lo = 0
+    for _ in range(8):
+        for i in range(len(rows), row_limit):
+            station = rng.randrange(100000)
+            material = rng.choice(['cedar', 'quartz', 'river', 'copper'])
+            measurement = rng.randrange(1000000)
+            reference = rng.getrandbits(40)
+            rows.append(f'Record {i}: station {station} observed {material} '
+                        f'with measurement {measurement} and reference {reference:010x}.\n')
+        filler = ''.join(rows)
+        count = c.count(messages(len(filler)))
+        if count >= target - 32:
+            break
+        assert count > 0, 'Tokenizer returned no tokens for a formatted fixture'
+        lo = len(filler)
+        row_limit = max(row_limit + 1, (row_limit * target + count - 1) // count)
+    else:
+        raise AssertionError('Varied fixture corpus did not reach the target length')
+
+    hi = len(filler)
     while lo < hi:
         mid = (lo + hi + 1) // 2
         if c.count(messages(mid)) <= target - 32:
@@ -315,21 +351,26 @@ def fixture(c, target, seed):
             hi = mid - 1
     result = messages(lo)
     # Small suffix adjustment; every final candidate is counted, never estimated.
+    padding = 0
     for _ in range(100):
         count = c.count(result)
         if count == target:
             return result, values
         if count > target:
             raise AssertionError('Fixture adjustment overshot target')
-        result[-1]['content'] += ' x' * max(1, target - count)
+        padding += target - count
+        assert padding <= 64, 'Fixture needs too much repeated padding'
+        result[-1]['content'] += ' x' * (target - count)
     raise AssertionError('Could not construct exact formatted token count')
 
 
 def context(c):
     combined = c.context_tokens
     large_output = min(16384, max(1024, combined // 8))
-    targets = sorted(set((min(4096, combined - 512), combined // 2, combined - large_output)))
-    for target in targets:
+    targets = {min(4096, combined - 512), combined // 2, combined - large_output}
+    if combined >= 1_048_576:
+        targets.add(262_144)
+    for target in sorted(targets):
         messages, _ = fixture(c, target, target)
         budget = large_output if target == combined - large_output else 512
         result = c.generate(f'input-{target}', c.body(messages=messages, max_tokens=budget,
@@ -343,7 +384,7 @@ def context(c):
         result = c.generate(f'near-limit-seed-{seed}-cold-prefix', c.body(messages=messages,
                             max_tokens=1024, cache_salt=uuid.uuid4().hex), stream=True)
         assert result['usage']['prompt_tokens'] == boundary_input
-        answer = response_text(result['choices'][0]['message'])
+        answer = result['choices'][0]['message'].get('content') or ''
         assert all(value in answer for value in values), 'Retrieval quality failed'
         c.generate('post-near-limit')
     # Clearly separated forced-length engine stress, never daily generation defaults.

@@ -1,11 +1,12 @@
 # Spark LLM
 
 One native ARM64 inference service, exposed as `local-assistant`, with safe switching
-between thirteen model profiles. Only one model is resident at a time.
+between fourteen model profiles. Only one model is resident at a time.
 
 | Profile | Engine | Checkpoint | Initial combined context |
 |---|---|---|---:|
 | `qwen38-27b-nvfp4` (default) | vLLM | `Inferact/Qwen3.8-27B-NVFP4` | 262,144 |
+| [`qwen4-35b-a3b-fp8-1m`](docs/model-deployment/models/qwen4-35b-a3b-1m-plan.md) | vLLM | `Qwen/Qwen4-35B-A3B-FP8` | 1,048,576 |
 | `laguna-s-2.1-nvfp4` | vLLM | `poolside/Laguna-S-2.1-NVFP4` | 5,120 |
 | `laguna-xs-2.1-nvfp4` | vLLM | `poolside/Laguna-XS-2.1-NVFP4` | 262,144 |
 | `gpt-oss-120b-mxfp4` | vLLM | `openai/gpt-oss-120b` | 131,072 |
@@ -20,7 +21,7 @@ between thirteen model profiles. Only one model is resident at a time.
 | `qwen38-flash-next-fp4-local-b12x` (experimental) | vLLM + B12X | `nvidia/Qwen3.8-Flash-Next-FP4-Local` | 262,144 |
 
 **Configured capacity is not qualified capacity.** Check status and reports for actual results.
-All thirteen profiles explicitly request FP8 KV cache. vLLM profiles use `fp8` or
+All fourteen profiles explicitly request FP8 KV cache. vLLM profiles use `fp8` or
 `fp8_e4m3`; the SGLang Flash-Next profile uses `fp8_e4m3` because its pinned
 runtime does not accept the `fp8` alias. Existing prepared releases retain their
 frozen settings until each profile is prepared again. FP8 startup, capacity and

@@ -1,0 +1,59 @@
+--- a/vllm/entrypoints/openai/responses/protocol.py
++++ b/vllm/entrypoints/openai/responses/protocol.py
+@@ -845 +845 @@
+-    def check_custom_tool_format(cls, data):
++    def validate_custom_tool_format(cls, data):
+@@ -864,5 +864,9 @@
+-                raise VLLMValidationError(
+-                    "Custom tools with a grammar format are not supported; "
+-                    "only free-form text custom tools are accepted.",
+-                    parameter="tools",
+-                )
++                from vllm.tool_parsers.utils import validate_custom_tool_grammar
++
++                syntax = tool_format.get("syntax")
++                definition = tool_format.get("definition")
++                if syntax not in ("lark", "regex") or not isinstance(definition, str):
++                    raise VLLMValidationError(
++                        "Invalid custom tool grammar specification.", parameter="tools"
++                    )
++                validate_custom_tool_grammar(syntax, definition)
+--- a/vllm/tool_parsers/utils.py
++++ b/vllm/tool_parsers/utils.py
+@@ -10,0 +11 @@
++from functools import lru_cache
+@@ -59,0 +61,18 @@
++@lru_cache(maxsize=128)
++def validate_custom_tool_grammar(syntax: str, definition: str) -> None:
++    """Validate the declaration without attaching it to model sampling."""
++    import xgrammar as xgr
++
++    try:
++        grammar = (
++            xgr.Grammar.from_lark(definition)
++            if syntax == "lark"
++            else xgr.Grammar.from_regex(definition)
++        )
++        xgr.GrammarCompiler(xgr.TokenizerInfo([])).compile_grammar(grammar)
++    except (ValueError, RuntimeError) as error:
++        raise VLLMValidationError(
++            "Invalid custom tool grammar specification.", parameter="tools"
++        ) from error
++
++
+@@ -60,0 +80,12 @@
++    description = tool.description
++    if tool.format is not None and tool.format.type == "grammar":
++        logger.warning_once(
++            "Custom tool grammars are included in the tool description. "
++            "Input generation remains free-form.",
++            scope="local",
++        )
++        guidance = (
++            f"The input must follow this {tool.format.syntax} grammar:\n"
++            f"{tool.format.definition}"
++        )
++        description = f"{description}\n\n{guidance}" if description else guidance
+@@ -64 +95 @@
+-        "description": tool.description,
++        "description": description,

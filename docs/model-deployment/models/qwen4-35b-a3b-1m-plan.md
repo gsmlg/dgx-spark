@@ -1,8 +1,16 @@
 # Qwen4-35B-A3B 单台 DGX Spark 1M 支持计划
 
-调研日期为 2026-12-06。以下实测记录来自 2026-12-08 的单台 DGX Spark。
+调研日期为 2026-12-06。单台 DGX Spark 于 2026-12-08 完成长上下文测试，于 2026-12-11 验证 Codex 工具返回图片。
 
 **首选 Qwen 官方 FP8 权重、vLLM 官方 ARM64 镜像、FP8 KV cache，将 n-gram 表放在本地 SSD。** 目标是单请求 **1,048,576 个输入和输出合计的 token**。先用官方权重取得可比较的质量基线。如果单机内存余量不足，或后续需要比较解码速度，再用同一镜像评估 RadixArk NVFP4。
+
+## Codex 工具返回图片
+
+2026-12-11 已切换到 release `3c16889297c31dafce720ef2`，使用同一个固定镜像中的 vLLM Python 前端。Codex 可以在 `function_call_output.output` 中发送 `input_text` 和 `input_image`。前端保留工具角色、`call_id` 和内容顺序。工具图片省略 `detail` 时，profile 的中间件补上 `auto`，显式指定的值交给 vLLM 校验。原 Rust release 在这个位置只接受文本。[对应的上游 Rust 修复](https://github.com/vllm-project/vllm/pull/69671)
+
+从 Spark 上的 Codex CLI 0.174.0 访问 `vllm.dgx-spark.gsmlg.net`，只在提示中给出本地文件路径。会话记录确认调用一次 `view_image`，收到一张 `input_image`，随后准确回答左半是黄色、右半是紫色。另一次流式 Responses 请求使用两个不同的 `call_id` 返回两张图片，模型分别答出 `X19: red` 和 `B27: blue`。
+
+本次 release 的启动 smoke 和 API 回归均通过。本机 `reports/3c16889297c31dafce720ef2/` 下的 `codex-view-image.json`、`responses-two-tool-images.json` 和 `api.json` 记录了上述结果。新 release 配置为 1,048,576 token，下面的 1M 长请求实测来自原 Rust release。
 
 ## 本机实测
 

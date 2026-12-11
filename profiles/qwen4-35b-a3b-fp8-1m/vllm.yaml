@@ -19,6 +19,7 @@ enable-flashinfer-autotune: false
 trust-remote-code: true
 language-model-only: false
 reasoning-parser: qwen4
+middleware: [vllm_response_compat.ToolImageDetailMiddleware]
 tool-call-parser: qwen4
 enable-auto-tool-choice: true
 default-chat-template-kwargs: {}

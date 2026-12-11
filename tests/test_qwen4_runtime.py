@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'lib'))
 import profiles
 import runtime_vllm
+from vllm_response_compat import ToolImageDetailMiddleware
 
 
 class Qwen4RuntimeTests(unittest.TestCase):
@@ -16,11 +17,35 @@ class Qwen4RuntimeTests(unittest.TestCase):
         self.native = profile['native']
         self.metadata = profile['metadata']
 
+    def test_profile_uses_python_frontend_for_multimodal_responses(self):
+        self.assertEqual(self.metadata['runtime-environment']['VLLM_USE_RUST_FRONTEND'], 0)
+        runtime = runtime_vllm.render(self.native, '/hf-cache/snapshot', {
+            'BIND_HOST': '127.0.0.1', 'PORT': 8000, 'SHUTDOWN_TIMEOUT': 300,
+        })
+        self.assertEqual(runtime['command'], ['--config', '/release/vllm.yaml',
+                                              '--disable-flashinfer-autotune'])
+        self.assertIn('vllm_response_compat.py', runtime['files'])
+
+    def test_tool_image_default_preserves_roles_order_and_explicit_detail(self):
+        image = {'type': 'input_image', 'image_url': 'data:image/png;base64,AA=='}
+        text = {'type': 'input_text', 'text': 'label'}
+        explicit = dict(image, detail='high')
+        user = {'role': 'user', 'content': [image]}
+        other_call = {'type': 'function_call_output', 'call_id': 'c2', 'output': 'done'}
+        result = {'type': 'function_call_output', 'call_id': 'c1', 'output': [image, text, explicit]}
+        body = json.dumps({'input': [user, result, other_call]}).encode()
+        updated, aliases = ToolImageDetailMiddleware.rewrite_request(body)
+        self.assertEqual(json.loads(updated)['input'],
+                         [user, dict(result, output=[dict(image, detail='auto'), text, explicit]), other_call])
+        self.assertFalse(aliases)
+        self.assertEqual(ToolImageDetailMiddleware.rewrite_request(updated), (updated, {}))
+
     def test_rust_launch_preserves_disk_engram_and_disables_autotune(self):
         runtime_vllm.validate(self.native, self.metadata)
         snapshot = '/hf-cache/qwen4/snapshots/fixed'
         host = {'BIND_HOST': '127.0.0.1', 'PORT': 8000, 'SHUTDOWN_TIMEOUT': 300}
-        runtime = runtime_vllm.render(self.native, snapshot, host, rust_frontend=True)
+        previous = {k: v for k, v in self.native.items() if k != 'middleware'}
+        runtime = runtime_vllm.render(previous, snapshot, host, rust_frontend=True)
         command = runtime['command']
         self.assertEqual(command[0], snapshot)
         self.assertEqual(runtime['resolved']['tokenizer'], snapshot)

@@ -1,4 +1,4 @@
-"""Narrow Responses compatibility for Mistral's chat renderer and tool names."""
+"""Request adapters for the Responses API in the pinned vLLM images."""
 
 import hashlib
 import json
@@ -216,6 +216,8 @@ def _restore_sse_frame(frame, aliases):
 
 
 class ResponsesMessageMiddleware:
+    rewrite_request = staticmethod(_rewrite_request)
+
     def __init__(self, app):
         self.app = app
 
@@ -237,7 +239,7 @@ class ResponsesMessageMiddleware:
 
         if events[-1]['type'] == 'http.request':
             body = b''.join(chunks)
-            rewritten, aliases = _rewrite_request(body)
+            rewritten, aliases = self.rewrite_request(body)
             if rewritten != body:
                 events = [{'type': 'http.request', 'body': rewritten, 'more_body': False}]
                 scope = dict(scope)
@@ -301,3 +303,29 @@ class ResponsesMessageMiddleware:
             await send({**event, 'body': restored})
 
         return await self.app(scope, replay_receive, restore_send)
+
+
+class ToolImageDetailMiddleware(ResponsesMessageMiddleware):
+    """Apply the Responses default to tool images before SDK validation."""
+
+    @staticmethod
+    def rewrite_request(body):
+        try:
+            request = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return body, {}
+        if not isinstance(request, dict) or not isinstance(request.get('input'), list):
+            return body, {}
+        changed = False
+        for item in request['input']:
+            if not isinstance(item, dict) or item.get('type') != 'function_call_output':
+                continue
+            parts = item.get('output')
+            if isinstance(parts, list):
+                for part in parts:
+                    if isinstance(part, dict) and part.get('type') == 'input_image' and 'detail' not in part:
+                        part['detail'] = 'auto'
+                        changed = True
+        if not changed:
+            return body, {}
+        return json.dumps(request, ensure_ascii=False, separators=(',', ':')).encode(), {}

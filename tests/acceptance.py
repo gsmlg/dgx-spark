@@ -211,6 +211,28 @@ def image_data_url():
     return 'data:image/png;base64,' + base64.b64encode(png).decode()
 
 
+def responses_tool_image(c):
+    tool_result = [
+        {'type': 'input_text', 'text': 'The label is Z48.'},
+        {'type': 'input_image', 'image_url': image_data_url()},
+    ]
+    response = c.json('/v1/responses', {
+        'model': c.alias, 'store': False, 'max_output_tokens': 256,
+        'tools': [{'type': 'function', 'name': 'view_image', 'parameters': {
+            'type': 'object', 'properties': {}}}],
+        'input': [
+            {'role': 'user', 'content': 'Give the label from the tool and the color of its image.'},
+            {'type': 'function_call', 'name': 'view_image', 'arguments': '{}', 'call_id': 'img1'},
+            {'type': 'function_call_output', 'call_id': 'img1', 'output': tool_result},
+        ],
+    })
+    answer = ' '.join(part['text'] for item in response['output'] if item['type'] == 'message'
+                      for part in item['content'] if part['type'] == 'output_text')
+    assert response['status'] == 'completed' and 'red' in answer.lower() and 'Z48' in answer, \
+        'Responses did not return both the image color and its tool-result label'
+    c.records.append({'case': 'responses-tool-image', 'status': response['status']})
+
+
 def smoke(c):
     models = c.json('/v1/models')['data']
     assert any(m['id'] == c.alias for m in models), 'Expected alias missing'
@@ -266,6 +288,8 @@ def api(c):
         assert cached is not None, 'Native API did not report cached input tokens'
         assert cached > 0, 'Repeated long prefix did not produce a reported cache hit'
     qwen4 = c.release['identity']['config'].get('reasoning-parser') == 'qwen4'
+    if qwen4 and c.policy['runtime-environment'].get('VLLM_USE_RUST_FRONTEND') == 0:
+        responses_tool_image(c)
     chinese_budget = 512 if qwen4 and c.policy['reasoning-default'] else 128
     result = c.generate('chinese', c.body('请用中文简短介绍你可以如何帮助编程。', max_tokens=chinese_budget))
     text = result['choices'][0]['message'].get('content') or ''

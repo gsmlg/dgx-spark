@@ -31,6 +31,7 @@ BOOL_KEYS = {'enable-chunked-prefill', 'enable-prefix-caching', 'enable-prompt-t
              'enable-auto-tool-choice', 'enable-log-requests', 'enable-log-outputs',
              'disable-uvicorn-access-log', 'enforce-eager', 'enable-flashinfer-autotune', 'trust-remote-code'}
 RESPONSE_MIDDLEWARE = 'vllm_response_compat.ResponsesMessageMiddleware'
+TOOL_IMAGE_MIDDLEWARE = 'vllm_response_compat.ToolImageDetailMiddleware'
 
 
 def validate(native, metadata):
@@ -83,7 +84,7 @@ def validate(native, metadata):
         raise RuntimeError('Qwen4 runtime settings require the official FP8 checkpoint')
     if 'tokenizer-mode' in native and native['tokenizer-mode'] not in ('auto', 'hf', 'slow', 'mistral'):
         raise RuntimeError('Unsupported tokenizer mode')
-    if 'middleware' in native and native['middleware'] != [RESPONSE_MIDDLEWARE]:
+    if 'middleware' in native and native['middleware'] not in ([RESPONSE_MIDDLEWARE], [TOOL_IMAGE_MIDDLEWARE]):
         raise RuntimeError('Unsupported vLLM middleware')
     if native.get('attention-backend') not in (None, 'TRITON_ATTN', 'TRITON_MLA'):
         raise RuntimeError('Unsupported attention backend')
@@ -174,7 +175,7 @@ def render(native, snapshot, host, authenticated=False, auxiliary_models=None,
            rust_frontend=False):
     resolved = dict(native)
     files = ({'vllm_response_compat.py': Path(__file__).with_name('vllm_response_compat.py').read_text()}
-             if RESPONSE_MIDDLEWARE in native.get('middleware', []) else {})
+             if native.get('middleware') else {})
     if resolved.get('speculative-config', {}).get('method') == 'dflash':
         speculative = dict(resolved['speculative-config'])
         try:
@@ -185,6 +186,9 @@ def render(native, snapshot, host, authenticated=False, auxiliary_models=None,
     resolved.update({'model': snapshot, 'tokenizer': snapshot, 'host': host['BIND_HOST'],
                      'port': host['PORT'], 'shutdown-timeout': host['SHUTDOWN_TIMEOUT']})
     command = ['--config', '/release/vllm.yaml']
+    if not rust_frontend and native['model'] == QWEN4_FP8_REPOSITORY and native.get('enable-flashinfer-autotune') is False:
+        # This image's YAML loader drops false boolean flags.
+        command.append('--disable-flashinfer-autotune')
     if rust_frontend:
         # vllm-rs 0.28 requires MODEL immediately after `serve` and does not
         # implement --config. Unknown engine flags are forwarded to Python.
